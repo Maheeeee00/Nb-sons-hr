@@ -39,6 +39,7 @@
       <div><label>Department</label><select name="department_id"><option value="">—</option>
         {% for d in depts %}<option value="{{ d.id }}" {{ 'selected' if e.department_id == d.id }}>{{ d.name }}</option>{% endfor %}</select></div>
       <div><label>Designation</label><input name="designation" value="{{ e.designation or '' }}"></div>
+      <div><label>Area / Region <small class="muted">(city / station)</small></label><input name="area" value="{{ e.area or '' }}" list="arealist" placeholder="e.g. Lahore, Multan"></div>
       <div><label>Reporting manager</label><select name="manager_id"><option value="">— No manager —</option>
         {% for m in managers %}<option value="{{ m.id }}" {{ 'selected' if e.manager_id == m.id }}>{{ m.name }} ({{ m.emp_code }}){% if m.designation %} – {{ m.designation }}{% endif %}</option>{% endfor %}</select></div>
       <div><label>Joining date</label><input type="date" name="join_date" value="{{ e.join_date or '' }}"></div>
@@ -57,5 +58,6 @@
     </div>
   </fieldset>
   <button class="btn primary">{{ 'Add employee' if new else 'Save changes' }}</button>
+<datalist id="arealist"></datalist>
 </form>
 {% endblock %}

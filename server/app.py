@@ -20,7 +20,7 @@ from flask import (Flask, g, render_template, request, redirect, url_for, sessio
                    flash, abort, send_file, Response)
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.6.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where the data lives. Desktop app sets HR_DATA (e.g. Documents\NB Sons HR Data); otherwise next to app.py.
 DATA_DIR = os.environ.get("HR_DATA") or BASE_DIR
@@ -237,6 +237,8 @@ def init_db():
         con.execute("ALTER TABLE payroll ADD COLUMN ded_status TEXT")
     if "photo" not in cols:
         con.execute("ALTER TABLE employees ADD COLUMN photo TEXT")
+    if "area" not in cols:
+        con.execute("ALTER TABLE employees ADD COLUMN area TEXT")
     if "manager_id" not in cols:
         con.execute("ALTER TABLE employees ADD COLUMN manager_id INTEGER")
     usql = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").fetchone()[0]
@@ -1094,7 +1096,7 @@ def checkout():
 
 
 # --------------------------------------------------------------------------- employees
-EMP_FIELDS = ["name", "father_name", "cnic", "gender", "dob", "email", "phone", "address", "department_id",
+EMP_FIELDS = ["name", "father_name", "cnic", "gender", "dob", "email", "phone", "address", "area", "department_id",
               "designation", "join_date", "employment_type", "basic_salary", "allowances", "bank_account",
               "emergency_contact", "status", "manager_id"]
 
@@ -1485,12 +1487,12 @@ def employee_delete(eid):
 
 # --------------------------------------------------------------------------- employee import
 IMPORT_DIR = os.path.join(DATA_DIR, "imports")
-IMPORT_COLS = ["emp_code", "name", "father_name", "cnic", "gender", "dob", "email", "phone", "address",
+IMPORT_COLS = ["emp_code", "name", "father_name", "cnic", "gender", "dob", "email", "phone", "address", "area",
                "department", "designation", "manager", "join_date", "employment_type", "basic_salary", "allowances",
                "bank_account", "emergency_contact", "status"]
 IMPORT_LABELS = {"emp_code": "Employee Code", "name": "Full Name", "father_name": "Father/Husband Name",
                  "cnic": "CNIC", "gender": "Gender", "dob": "Date of Birth", "email": "Email", "phone": "Phone",
-                 "address": "Address", "department": "Department", "designation": "Designation",
+                 "address": "Address", "area": "Area / Region", "department": "Department", "designation": "Designation",
                  "manager": "Reporting Manager",
                  "join_date": "Joining Date", "employment_type": "Employment Type", "basic_salary": "Basic Salary",
                  "allowances": "Allowances", "bank_account": "Bank Account", "emergency_contact": "Emergency Contact",
@@ -1505,6 +1507,7 @@ HEADER_ALIASES = {
     "email": ["email", "email_address", "e_mail"],
     "phone": ["phone", "mobile", "contact", "cell", "phone_no", "mobile_no", "contact_no", "phone_number"],
     "address": ["address", "home_address", "residential_address"],
+    "area": ["area", "region", "area_region", "city", "zone", "territory", "location", "station", "posting"],
     "department": ["department", "dept", "department_name"],
     "designation": ["designation", "job_title", "title", "position", "post"],
     "manager": ["manager", "reporting_manager", "reports_to", "supervisor", "line_manager", "manager_code",

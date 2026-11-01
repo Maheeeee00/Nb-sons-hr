@@ -23,7 +23,7 @@
     {% endif %}
     <div class="ph-id">
       <h1>{{ e.name }} {{ badge(e.status) }}</h1>
-      <div class="ph-sub">{{ e.designation or 'No designation' }} · {{ e.dept or 'No department' }}{% if is_head %} · 👑 Head of {{ is_head|map(attribute='name')|join(', ') }}{% endif %}</div>
+      <div class="ph-sub">{{ e.designation or 'No designation' }} · {{ e.dept or 'No department' }}{% if e.area %} · 📍 {{ e.area }}{% endif %}{% if is_head %} · 👑 Head of {{ is_head|map(attribute='name')|join(', ') }}{% endif %}</div>
       <div class="ph-tags">
         <span>🆔 {{ e.emp_code }}</span>
         {% if e.phone %}<span>📞 {{ e.phone }}</span>{% endif %}
@@ -84,6 +84,7 @@
   <div class="card">
     <div class="card-head"><h2>👤 Personal details</h2></div>
     <div class="pf-info">
+      <div><i>📍</i><span>Area / Region</span><b>{{ e.area or '—' }}</b></div>
       <div><i>🧭</i><span>Reporting manager</span><b>{% if e.manager_id %}<a href="{{ url_for('employee_view', eid=e.manager_id) }}">{{ e.mgr_name }}</a>{% else %}—{% endif %}</b></div>
       <div><i>👨‍👦</i><span>Father / husband</span><b>{{ e.father_name or '—' }}</b></div>
       <div><i>🆔</i><span>CNIC</span><b>{{ e.cnic or '—' }}</b></div>
