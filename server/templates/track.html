@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Share My Location{% endblock %}
+{% block heading %}Share my location{% endblock %}
+{% block content %}
+<div class="card tk-card">
+  <p class="muted" style="margin-top:0">Hello <b>{{ who }}</b>. Tap the button when you start your field work — your location is shown to head office while you are on duty. Keep this page open while working.</p>
+
+  <div class="tk-status" id="tkstatus"><span class="tk-dot" id="tkdot"></span><span id="tktext">You are OFF duty. Tap below to go on duty.</span></div>
+
+  <button class="btn primary tk-go" id="goBtn">📍 Go On-Duty &amp; Share Location</button>
+  <button class="btn danger tk-stop" id="stopBtn" hidden>■ Go Off-Duty (stop sharing)</button>
+
+  <div class="tk-grid">
+    <div class="tk-box"><small>Latitude</small><b id="tkLat">—</b></div>
+    <div class="tk-box"><small>Longitude</small><b id="tkLng">—</b></div>
+    <div class="tk-box"><small>Accuracy</small><b id="tkAcc">—</b></div>
+    <div class="tk-box"><small>Last sent</small><b id="tkUpd">—</b></div>
+  </div>
+  <p class="muted tk-note">🔒 Your location is sent only to your company server and only while you are on duty. Your phone shows a “location in use” sign — this is normal.</p>
+</div>
+<script>
+(function(){
+  var CSRF="{{ csrf_token() }}", watch=null, lastSent=0;
+  var $=function(i){return document.getElementById(i)};
+  function setOn(on){
+    $('goBtn').hidden=on; $('stopBtn').hidden=!on;
+    $('tkdot').className='tk-dot'+(on?' on':'');
+  }
+  function send(p){
+    var b=p.coords, body="csrf="+encodeURIComponent(CSRF)+"&lat="+b.latitude+"&lng="+b.longitude+"&accuracy="+Math.round(b.accuracy||0);
+    if(navigator.getBattery){try{navigator.getBattery().then(function(bt){body+="&battery="+Math.round(bt.level*100);post(body)});return;}catch(e){}}
+    post(body);
+  }
+  function post(body){
+    fetch("{{ url_for('api_location') }}",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:body})
+      .then(function(r){return r.json()}).then(function(j){ if(j.ok){$('tkUpd').textContent=new Date().toLocaleTimeString(); $('tktext').textContent='You are ON duty — location is being shared.';} })
+      .catch(function(){});
+  }
+  function onPos(p){
+    var b=p.coords;
+    $('tkLat').textContent=b.latitude.toFixed(6); $('tkLng').textContent=b.longitude.toFixed(6);
+    $('tkAcc').textContent='± '+Math.round(b.accuracy||0)+' m';
+    $('tkstatus').className='tk-status';
+    var now=Date.now(); if(now-lastSent>25000){lastSent=now; send(p);}  // send at most every ~25s
+  }
+  function onErr(e){
+    var m={1:'Permission denied. Tap the button and choose “Allow”.',2:'Location unavailable. Turn on GPS / go outdoors.',3:'Timed out. Trying again…'}[e.code]||e.message;
+    $('tktext').textContent=m; $('tkstatus').className='tk-status err';
+  }
+  $('goBtn').addEventListener('click',function(){
+    if(!('geolocation' in navigator)){$('tktext').textContent='This phone/browser has no location support.';return;}
+    $('tktext').textContent='Asking permission… choose Allow.'; 
+    watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:10000,timeout:25000});
+    setOn(true);
+    // first immediate fix
+    navigator.geolocation.getCurrentPosition(function(p){lastSent=0;onPos(p);},onErr,{enableHighAccuracy:true,timeout:25000});
+  });
+  $('stopBtn').addEventListener('click',function(){
+    if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;}
+    fetch("{{ url_for('api_offduty') }}",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"csrf="+encodeURIComponent(CSRF)});
+    setOn(false); $('tktext').textContent='You are OFF duty. Location is no longer shared.'; $('tkstatus').className='tk-status';
+  });
+  {% if on_duty %}/* was on duty before */{% endif %}
+})();
+</script>
+{% endblock %}

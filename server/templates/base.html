@@ -104,6 +104,9 @@
       {% if can('leaves.view', 'leaves.approve') %}
         {{ nav('leaves', '🌴', 'Leaves', ('<span class="pill">%d</span>' % pending_leaves) if pending_leaves else '') }}
       {% endif %}
+      {% if can('location.view') or can('location.share') %}<div class="nav-label">Field Tracking</div>{% endif %}
+      {% if can('location.view') %}{{ nav('live_map', '🗺️', 'Live Map') }}{% endif %}
+      {% if can('location.share') %}{{ nav('track_page', '📍', 'Share My Location') }}{% endif %}
       {% if can('employees.view', 'payroll.view', 'attendance.view', 'attendance.manage', 'leaves.view') %}
         {% set hr_eps = ['holidays', 'asset_management', 'increments', 'settlements', 'settlement_edit', 'documents', 'letters', 'warnings_page'] %}
         <details class="navgroup" {{ 'open' if request.endpoint in hr_eps }}>

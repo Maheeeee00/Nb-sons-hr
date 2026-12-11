@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Live Map{% endblock %}
+{% block heading %}Live map — field staff{% endblock %}
+{% block actions %}<span class="lm-clock" id="lmclock">—</span>{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<div class="lm-wrap">
+  <div class="card lm-side">
+    <div class="card-head"><h2>On duty now <span class="lm-count" id="lmCount">0</span></h2></div>
+    <div class="lm-list" id="lmList"><p class="muted">Waiting for staff to go on duty…</p></div>
+  </div>
+  <div id="lmMap" class="lm-map"></div>
+</div>
+<p class="muted" style="font-size:12.5px;margin-top:10px">Shows staff who are <b>on duty</b> and have the “Share my location” page open. Updates every few seconds. A grey dot means no update for 3+ minutes.</p>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+  var map=L.map('lmMap').setView([30.3753,69.3451],5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+  var markers={}, first=true;
+  function color(s){return s?'#94a3b8':'#14b8a6'}
+  function dot(c){return L.divIcon({className:'',html:'<div style="width:16px;height:16px;border-radius:50%;background:'+c+';border:3px solid #fff;box-shadow:0 0 0 2px '+c+'"></div>',iconSize:[16,16],iconAnchor:[8,8]})}
+  function ago(s){return s>90?Math.round(s/60)+' min ago':s+' s ago'}
+  function refresh(){
+    fetch("{{ url_for('api_live') }}").then(function(r){return r.json()}).then(function(j){
+      document.getElementById('lmclock').textContent='server '+j.server_time;
+      document.getElementById('lmCount').textContent=j.staff.length;
+      var list=document.getElementById('lmList'); 
+      var seen={}; var bounds=[];
+      if(!j.staff.length){list.innerHTML='<p class="muted">Nobody on duty right now.</p>';}
+      else{ list.innerHTML=''; }
+      j.staff.forEach(function(st){
+        seen[st.id]=1; var ll=[st.lat,st.lng]; bounds.push(ll);
+        if(markers[st.id]){markers[st.id].setLatLng(ll).setIcon(dot(color(st.stale)));}
+        else{markers[st.id]=L.marker(ll,{icon:dot(color(st.stale))}).addTo(map);}
+        markers[st.id].bindPopup('<b>'+st.name+'</b><br>'+(st.desig||'')+(st.area?' · '+st.area:'')+'<br>'+ago(st.ago)+(st.battery!=null?' · 🔋'+st.battery+'%':''));
+        if(j.staff.length){
+          var row=document.createElement('div'); row.className='lm-row'+(st.stale?' stale':'');
+          row.innerHTML='<span class="lm-mdot" style="background:'+color(st.stale)+'"></span><div class="grow"><b></b><small></small></div><span class="lm-ago"></span>';
+          row.querySelector('b').textContent=st.name;
+          row.querySelector('small').textContent=[st.desig,st.area].filter(Boolean).join(' · ');
+          row.querySelector('.lm-ago').textContent=ago(st.ago);
+          row.onclick=function(){map.setView(ll,16); markers[st.id].openPopup();};
+          list.appendChild(row);
+        }
+      });
+      Object.keys(markers).forEach(function(id){ if(!seen[id]){map.removeLayer(markers[id]); delete markers[id];} });
+      if(first && bounds.length){ map.fitBounds(bounds,{padding:[40,40],maxZoom:15}); first=false; }
+    }).catch(function(){});
+  }
+  refresh(); setInterval(refresh,5000);
+})();
+</script>
+{% endblock %}

@@ -20,7 +20,7 @@ from flask import (Flask, g, render_template, request, redirect, url_for, sessio
                    flash, abort, send_file, Response)
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where the data lives. Desktop app sets HR_DATA (e.g. Documents\NB Sons HR Data); otherwise next to app.py.
 DATA_DIR = os.environ.get("HR_DATA") or BASE_DIR
@@ -160,6 +160,13 @@ CREATE INDEX IF NOT EXISTS idx_asg_asset ON asset_assignments(asset_id);
 CREATE INDEX IF NOT EXISTS idx_asg_emp ON asset_assignments(employee_id);
 CREATE INDEX IF NOT EXISTS idx_leave_emp ON leaves(employee_id);
 CREATE INDEX IF NOT EXISTS idx_pay_month ON payroll(month);
+CREATE TABLE IF NOT EXISTS location_pings(
+  id INTEGER PRIMARY KEY, user_id INTEGER, employee_id INTEGER, lat REAL NOT NULL, lng REAL NOT NULL,
+  accuracy REAL, battery INTEGER, recorded_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_loc_user ON location_pings(user_id, recorded_at);
+CREATE TABLE IF NOT EXISTS location_status(
+  user_id INTEGER PRIMARY KEY, employee_id INTEGER, on_duty INTEGER DEFAULT 0,
+  lat REAL, lng REAL, accuracy REAL, battery INTEGER, updated_at TEXT);
 """
 
 DEFAULT_SETTINGS = {
@@ -196,6 +203,8 @@ PERMISSIONS = [   # (key, module, what it allows)
     ("payroll.manage", "Payroll", "Generate, edit & pay salaries"),
     ("assets.view", "Assets", "View asset register"),
     ("assets.manage", "Assets", "Add assets, assign & return"),
+    ("location.view", "Field Tracking", "See the live location map of field staff"),
+    ("location.share", "Field Tracking", "Sign in only to share own live location"),
     ("settings", "System", "Company settings & leave types"),
     ("users", "System", "Users, roles & permissions"),
     ("backup", "System", "Download database backup"),
@@ -205,7 +214,8 @@ DEFAULT_ROLES = [
     ("admin", "Administrator", "Full access to everything", ALL_PERMS),
     ("hr", "HR Manager", "Runs HR day to day", [p for p in ALL_PERMS if p not in ("settings", "users", "backup", "employees.delete")]),
     ("manager", "Manager (view only)", "Can view employees, attendance, leaves and assets – cannot change anything",
-     ["employees.view", "departments.view", "attendance.view", "leaves.view", "assets.view"]),
+     ["employees.view", "departments.view", "attendance.view", "leaves.view", "assets.view", "location.view"]),
+    ("field", "Field Staff", "Signs in only to share their live location (marketing / field team)", ["location.share"]),
     ("employee", "No access", "Cannot sign in – this system is for HR and managers only", []),
 ]
 
@@ -258,6 +268,10 @@ def init_db():
                      ("perm_add", "TEXT DEFAULT ''"), ("perm_remove", "TEXT DEFAULT ''")):
         if col not in ucols:
             con.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
+    for _rk in ("hr", "manager"):
+        _row = con.execute("SELECT perms FROM roles WHERE key=?", (_rk,)).fetchone()
+        if _row and "location.view" not in (_row[0] or ""):
+            con.execute("UPDATE roles SET perms=? WHERE key=?", (((_row[0] or "") + ",location.view").strip(","), _rk))
     for key, name, desc, perms in DEFAULT_ROLES:
         con.execute("INSERT OR IGNORE INTO roles(key,name,description,perms,system) VALUES(?,?,?,?,1)",
                     (key, name, desc, ",".join(perms)))
@@ -971,6 +985,9 @@ def change_password():
 @login_required
 def dashboard():
     today = date.today().isoformat()
+    if can("location.share") and not can("location.view", "employees.view", "attendance.view",
+                                         "payroll.view", "assets.view", "leaves.view"):
+        return redirect(url_for("track_page"))
     if is_hr():
         active = q("SELECT COUNT(*) c FROM employees WHERE status='active'", one=True)["c"]
         by = {r["status"]: r["c"] for r in q(
@@ -5574,6 +5591,83 @@ def products_import_template():
     buf.seek(0)
     return send_file(buf, as_attachment=True, download_name="medicine-import-template.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+
+# --------------------------------------------------------------------------- live field location tracking
+@app.route("/track")
+@login_required
+def track_page():
+    st = q("SELECT on_duty FROM location_status WHERE user_id=?", (g.user["id"],), one=True)
+    return render_template("track.html", on_duty=bool(st and st["on_duty"]),
+                           who=(g.user["emp_name"] or g.user["username"]))
+
+
+@app.post("/api/location")
+@login_required
+def api_location():
+    lat = to_float(request.form.get("lat"), None)
+    lng = to_float(request.form.get("lng"), None)
+    if lat is None or lng is None:
+        return {"ok": False, "error": "no coordinates"}, 400
+    acc = to_float(request.form.get("accuracy"), 0)
+    batt = request.form.get("battery", type=int)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    eid = g.user["employee_id"]
+    db().execute("""INSERT INTO location_pings(user_id,employee_id,lat,lng,accuracy,battery,recorded_at)
+                    VALUES(?,?,?,?,?,?,?)""", (g.user["id"], eid, lat, lng, acc, batt, now))
+    db().execute("""INSERT INTO location_status(user_id,employee_id,on_duty,lat,lng,accuracy,battery,updated_at)
+                    VALUES(?,?,1,?,?,?,?,?)
+                    ON CONFLICT(user_id) DO UPDATE SET on_duty=1, employee_id=excluded.employee_id,
+                      lat=excluded.lat, lng=excluded.lng, accuracy=excluded.accuracy,
+                      battery=excluded.battery, updated_at=excluded.updated_at""",
+                 (g.user["id"], eid, lat, lng, acc, batt, now))
+    db().commit()
+    return {"ok": True, "time": now}
+
+
+@app.post("/api/location/offduty")
+@login_required
+def api_offduty():
+    x("UPDATE location_status SET on_duty=0 WHERE user_id=?", (g.user["id"],))
+    return {"ok": True}
+
+
+@app.route("/live")
+@perm_required("location.view")
+def live_map():
+    return render_template("live_map.html")
+
+
+@app.route("/api/live")
+@perm_required("location.view")
+def api_live():
+    rows = q("""SELECT s.user_id, s.lat, s.lng, s.accuracy, s.battery, s.updated_at,
+                       COALESCE(e.name, u.username) name, e.designation desig, e.area, d.name dept
+                FROM location_status s JOIN users u ON u.id=s.user_id
+                LEFT JOIN employees e ON e.id=s.employee_id
+                LEFT JOIN departments d ON d.id=e.department_id
+                WHERE s.on_duty=1 ORDER BY s.updated_at DESC""")
+    now = datetime.now()
+    staff = []
+    for r in rows:
+        try:
+            ago = int((now - datetime.strptime(r["updated_at"], "%Y-%m-%d %H:%M:%S")).total_seconds())
+        except (ValueError, TypeError):
+            ago = 99999
+        staff.append({"id": r["user_id"], "name": r["name"], "desig": r["desig"] or "",
+                      "area": r["area"] or "", "dept": r["dept"] or "", "lat": r["lat"], "lng": r["lng"],
+                      "acc": round(r["accuracy"] or 0), "battery": r["battery"], "ago": ago, "stale": ago > 180})
+    return {"staff": staff, "server_time": now.strftime("%I:%M:%S %p")}
+
+
+@app.route("/api/live/<int:uid>/route")
+@perm_required("location.view")
+def api_live_route(uid):
+    d = request.args.get("date") or date.today().isoformat()
+    rows = q("""SELECT lat, lng, recorded_at FROM location_pings
+                WHERE user_id=? AND substr(recorded_at,1,10)=? ORDER BY recorded_at""", (uid, d))
+    return {"points": [{"lat": r["lat"], "lng": r["lng"], "t": r["recorded_at"][11:16]} for r in rows]}
 
 
 init_db()
