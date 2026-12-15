@@ -41,7 +41,7 @@
       {% if can('employees.manage') %}<a class="btn" href="{{ url_for('letters', emp=e.id) }}">📄 Letters</a>{% endif %}
       {% if can('payroll.manage') %}<a class="btn" href="{{ url_for('increments', emp=e.id) }}#give">📈 Increment</a>
       <a class="btn" href="{{ url_for('settlement_edit', eid=e.id) }}">🚪 {{ 'Settlement' if sett else 'Final settlement' }}</a>{% endif %}
-      {% if can('location.view') %}<a class="btn" href="{{ url_for('employee_location', eid=e.id) }}">📍 Location</a>{% endif %}
+      {% if can('employees.manage') %}<a class="btn" href="{{ url_for('employee_location', eid=e.id) }}">📍 Location</a>{% endif %}
       <a class="btn" href="{{ url_for('employee_profiles') }}">&larr; All profiles</a>
     </div>
   </div>

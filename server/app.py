@@ -20,7 +20,7 @@ from flask import (Flask, g, render_template, request, redirect, url_for, sessio
                    flash, abort, send_file, Response)
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = "2.7.3"
+APP_VERSION = "2.7.4"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where the data lives. Desktop app sets HR_DATA (e.g. Documents\NB Sons HR Data); otherwise next to app.py.
 DATA_DIR = os.environ.get("HR_DATA") or BASE_DIR
@@ -5671,7 +5671,7 @@ def api_live_route(uid):
 
 
 @app.route("/employees/<int:eid>/location")
-@perm_required("location.view")
+@perm_required("employees.manage")
 def employee_location(eid):
     e = q("SELECT * FROM employees WHERE id=?", (eid,), one=True)
     if not e:
@@ -5680,7 +5680,7 @@ def employee_location(eid):
 
 
 @app.route("/api/employees/<int:eid>/location")
-@perm_required("location.view")
+@perm_required("employees.manage")
 def api_employee_location(eid):
     r = q("""SELECT s.user_id, s.on_duty, s.lat, s.lng, s.accuracy, s.battery, s.updated_at
              FROM location_status s WHERE s.employee_id=? ORDER BY s.updated_at DESC LIMIT 1""",
