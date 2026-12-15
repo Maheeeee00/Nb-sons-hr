@@ -20,7 +20,7 @@ from flask import (Flask, g, render_template, request, redirect, url_for, sessio
                    flash, abort, send_file, Response)
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = "2.7.2"
+APP_VERSION = "2.7.3"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where the data lives. Desktop app sets HR_DATA (e.g. Documents\NB Sons HR Data); otherwise next to app.py.
 DATA_DIR = os.environ.get("HR_DATA") or BASE_DIR
@@ -5668,6 +5668,34 @@ def api_live_route(uid):
     rows = q("""SELECT lat, lng, recorded_at FROM location_pings
                 WHERE user_id=? AND substr(recorded_at,1,10)=? ORDER BY recorded_at""", (uid, d))
     return {"points": [{"lat": r["lat"], "lng": r["lng"], "t": r["recorded_at"][11:16]} for r in rows]}
+
+
+@app.route("/employees/<int:eid>/location")
+@perm_required("location.view")
+def employee_location(eid):
+    e = q("SELECT * FROM employees WHERE id=?", (eid,), one=True)
+    if not e:
+        abort(404)
+    return render_template("emp_location.html", e=e)
+
+
+@app.route("/api/employees/<int:eid>/location")
+@perm_required("location.view")
+def api_employee_location(eid):
+    r = q("""SELECT s.user_id, s.on_duty, s.lat, s.lng, s.accuracy, s.battery, s.updated_at
+             FROM location_status s WHERE s.employee_id=? ORDER BY s.updated_at DESC LIMIT 1""",
+          (eid,), one=True)
+    if not r or r["lat"] is None:
+        return {"found": False}
+    now = datetime.now()
+    try:
+        ago = int((now - datetime.strptime(r["updated_at"], "%Y-%m-%d %H:%M:%S")).total_seconds())
+    except (ValueError, TypeError):
+        ago = 99999
+    return {"found": True, "user_id": r["user_id"], "on_duty": bool(r["on_duty"]),
+            "lat": r["lat"], "lng": r["lng"], "acc": round(r["accuracy"] or 0),
+            "battery": r["battery"], "ago": ago, "stale": ago > 180,
+            "updated": r["updated_at"], "server_time": now.strftime("%I:%M:%S %p")}
 
 
 init_db()

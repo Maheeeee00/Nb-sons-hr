@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Location — {{ e.name }}{% endblock %}
+{% block heading %}📍 Location — {{ e.name }}{% endblock %}
+{% block crumb %}<a href="{{ url_for('dashboard') }}">Home</a> <span>/</span> <a href="{{ url_for('employee_view', eid=e.id) }}">{{ e.name }}</a> <span>/</span> Location{% endblock %}
+{% block actions %}<span class="lm-clock" id="lmclock">—</span>{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<div class="lm-wrap">
+  <div class="card lm-side">
+    <div class="card-head"><h2>Status</h2></div>
+    <div id="elStatus"><p class="muted">Loading…</p></div>
+    <div id="elMeta" class="lm-list" style="display:none">
+      <div class="tk-box"><small>On duty</small><b id="elDuty">—</b></div>
+      <div class="tk-box"><small>Last update</small><b id="elAgo">—</b></div>
+      <div class="tk-box"><small>Battery</small><b id="elBatt">—</b></div>
+      <div class="tk-box"><small>Accuracy</small><b id="elAcc">—</b></div>
+      <a class="btn sm" href="#" id="elRoute" style="margin-top:10px">🧭 Show today's route</a>
+    </div>
+  </div>
+  <div id="elMap" class="lm-map"></div>
+</div>
+<p class="muted" style="font-size:12.5px;margin-top:10px">Shows this person's location while they are <b>on duty</b> with the “Share my location” page open. Updates every few seconds. A grey pin means no update for 3+ minutes.</p>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+  var map=L.map('elMap').setView([30.3753,69.3451],5);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(map);
+  var marker=null, routeLine=null, uid=null, first=true;
+  function color(s){return s?'#94a3b8':'#14b8a6'}
+  function pin(c){return L.divIcon({className:'',html:'<div style="width:18px;height:18px;border-radius:50%;background:'+c+';border:3px solid #fff;box-shadow:0 0 0 2px '+c+'"></div>',iconSize:[18,18],iconAnchor:[9,9]})}
+  function ago(s){return s>90?Math.round(s/60)+' min ago':s+' s ago'}
+  function refresh(){
+    fetch("{{ url_for('api_employee_location', eid=e.id) }}").then(function(r){return r.json()}).then(function(j){
+      if(j.server_time) document.getElementById('lmclock').textContent='server '+j.server_time;
+      var st=document.getElementById('elStatus'), meta=document.getElementById('elMeta');
+      if(!j.found){ st.innerHTML='<p class="muted">This person hasn’t shared their location yet.</p>'; meta.style.display='none'; return; }
+      uid=j.user_id;
+      st.innerHTML='<div class="tk-status '+(j.stale?'':'')+'"><span class="tk-dot '+(j.on_duty&&!j.stale?'on':'')+'"></span><b>'+(j.on_duty?(j.stale?'On duty (no recent signal)':'On duty — live'):'Currently off duty')+'</b></div>';
+      meta.style.display='';
+      document.getElementById('elDuty').textContent=j.on_duty?'Yes':'No';
+      document.getElementById('elAgo').textContent=ago(j.ago);
+      document.getElementById('elBatt').textContent=(j.battery!=null?j.battery+'%':'—');
+      document.getElementById('elAcc').textContent=(j.acc?'±'+j.acc+' m':'—');
+      var ll=[j.lat,j.lng];
+      if(marker){marker.setLatLng(ll).setIcon(pin(color(j.stale)));}
+      else{marker=L.marker(ll,{icon:pin(color(j.stale))}).addTo(map);}
+      marker.bindPopup('<b>{{ e.name }}</b><br>'+ago(j.ago)+(j.battery!=null?' · 🔋'+j.battery+'%':''));
+      if(first){ map.setView(ll,16); first=false; }
+    }).catch(function(){});
+  }
+  document.getElementById('elRoute').onclick=function(ev){
+    ev.preventDefault(); if(!uid) return;
+    fetch("/api/live/"+uid+"/route").then(function(r){return r.json()}).then(function(j){
+      if(routeLine){map.removeLayer(routeLine); routeLine=null;}
+      if(!j.points.length){ alert("No movement recorded yet for today."); return; }
+      var pts=j.points.map(function(p){return [p.lat,p.lng]});
+      routeLine=L.polyline(pts,{color:'#0e7c86',weight:4,opacity:.8}).addTo(map);
+      map.fitBounds(routeLine.getBounds(),{padding:[40,40]});
+    }).catch(function(){});
+  };
+  refresh(); setInterval(refresh,5000);
+})();
+</script>
+{% endblock %}
