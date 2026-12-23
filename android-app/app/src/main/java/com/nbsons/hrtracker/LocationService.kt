@@ -151,7 +151,7 @@ class LocationService : Service() {
 
     private fun statusLine(): String {
         val last = Prefs.get(this, "last_sent")
-        return if (last.isEmpty()) "Sharing your location with NB Sons HR" else "Location sent at $last"
+        return if (last.isEmpty()) "Sharing your location with TEAM NB SONS" else "Location sent at $last"
     }
 
     private fun createChannel() {
@@ -164,7 +164,7 @@ class LocationService : Service() {
 
     private fun buildNotif(text: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle("NB Sons HR")
+            .setContentTitle("TEAM NB SONS")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_stat_loc)
             .setOngoing(true)

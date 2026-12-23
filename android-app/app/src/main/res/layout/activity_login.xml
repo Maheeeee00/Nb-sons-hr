@@ -15,7 +15,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="36dp"
-            android:text="NB Sons HR"
+            android:text="TEAM NB SONS"
             android:textColor="@color/teal"
             android:textSize="28sp"
             android:textStyle="bold" />
