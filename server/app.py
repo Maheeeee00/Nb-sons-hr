@@ -20,7 +20,7 @@ from flask import (Flask, g, render_template, request, redirect, url_for, sessio
                    flash, abort, send_file, Response)
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = "2.7.5"
+APP_VERSION = "2.8.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where the data lives. Desktop app sets HR_DATA (e.g. Documents\NB Sons HR Data); otherwise next to app.py.
 DATA_DIR = os.environ.get("HR_DATA") or BASE_DIR
@@ -167,6 +167,9 @@ CREATE INDEX IF NOT EXISTS idx_loc_user ON location_pings(user_id, recorded_at);
 CREATE TABLE IF NOT EXISTS location_status(
   user_id INTEGER PRIMARY KEY, employee_id INTEGER, on_duty INTEGER DEFAULT 0,
   lat REAL, lng REAL, accuracy REAL, battery INTEGER, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS device_tokens(
+  token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, device TEXT, created_at TEXT, last_seen TEXT);
+CREATE INDEX IF NOT EXISTS idx_devtok_user ON device_tokens(user_id);
 """
 
 DEFAULT_SETTINGS = {
@@ -570,7 +573,7 @@ def calc_net(p):
 @app.before_request
 def _before():
     g.user = None
-    if request.method == "POST":
+    if request.method == "POST" and not (request.path or "").startswith("/api/app/"):
         token = session.get("csrf")
         if not token or token != request.form.get("csrf"):
             abort(400, "Your form expired. Please go back, refresh the page and try again.")
@@ -5630,6 +5633,96 @@ def api_location():
 @login_required
 def api_offduty():
     x("UPDATE location_status SET on_duty=0 WHERE user_id=?", (g.user["id"],))
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- mobile app API (token auth, no CSRF)
+def _app_cfg():
+    s = get_settings()
+    return {"interval_minutes": int(to_float(s.get("track_interval_min"), 15) or 15),
+            "work_start": s.get("track_work_start") or "09:00",
+            "work_end": s.get("track_work_end") or "18:00",
+            "track_all_day": (s.get("track_all_day") or "0") == "1"}
+
+
+def _app_user():
+    auth = request.headers.get("Authorization", "")
+    tok = auth[7:].strip() if auth.lower().startswith("bearer ") else (request.form.get("token") or "")
+    if not tok:
+        return None
+    row = q("""SELECT u.*, e.name AS emp_name FROM device_tokens t
+               JOIN users u ON u.id=t.user_id
+               LEFT JOIN employees e ON e.id=u.employee_id
+               WHERE t.token=? AND u.active=1""", (tok,), one=True)
+    if row:
+        x("UPDATE device_tokens SET last_seen=? WHERE token=?",
+          (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), tok))
+    return row
+
+
+@app.post("/api/app/login")
+def api_app_login():
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    u = q("SELECT * FROM users WHERE username=? AND active=1", (username,), one=True)
+    if not u or not check_password_hash(u["password_hash"], password):
+        return {"ok": False, "error": "Wrong username or password."}, 401
+    if "location.share" not in effective_perms(u):
+        return {"ok": False, "error": "This account is not allowed to share location. Ask HR."}, 403
+    tok = secrets.token_hex(24)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    db().execute("INSERT INTO device_tokens(token,user_id,device,created_at,last_seen) VALUES(?,?,?,?,?)",
+                 (tok, u["id"], (request.form.get("device") or "")[:120], now, now))
+    db().commit()
+    name = None
+    if u["employee_id"]:
+        name = q("SELECT name FROM employees WHERE id=?", (u["employee_id"],), one=True)
+    cfg = _app_cfg()
+    cfg.update({"ok": True, "token": tok, "name": (name["name"] if name else u["username"])})
+    return cfg
+
+
+@app.get("/api/app/config")
+def api_app_config():
+    u = _app_user()
+    if not u:
+        return {"ok": False, "error": "auth"}, 401
+    cfg = _app_cfg()
+    cfg.update({"ok": True, "name": u["emp_name"] or u["username"]})
+    return cfg
+
+
+@app.post("/api/app/ping")
+def api_app_ping():
+    u = _app_user()
+    if not u:
+        return {"ok": False, "error": "auth"}, 401
+    lat = to_float(request.form.get("lat"), None)
+    lng = to_float(request.form.get("lng"), None)
+    if lat is None or lng is None:
+        return {"ok": False, "error": "no coordinates"}, 400
+    acc = to_float(request.form.get("accuracy"), 0)
+    batt = request.form.get("battery", type=int)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    eid = u["employee_id"]
+    db().execute("""INSERT INTO location_pings(user_id,employee_id,lat,lng,accuracy,battery,recorded_at)
+                    VALUES(?,?,?,?,?,?,?)""", (u["id"], eid, lat, lng, acc, batt, now))
+    db().execute("""INSERT INTO location_status(user_id,employee_id,on_duty,lat,lng,accuracy,battery,updated_at)
+                    VALUES(?,?,1,?,?,?,?,?)
+                    ON CONFLICT(user_id) DO UPDATE SET on_duty=1, employee_id=excluded.employee_id,
+                      lat=excluded.lat, lng=excluded.lng, accuracy=excluded.accuracy,
+                      battery=excluded.battery, updated_at=excluded.updated_at""",
+                 (u["id"], eid, lat, lng, acc, batt, now))
+    db().commit()
+    return {"ok": True, "time": now}
+
+
+@app.post("/api/app/offduty")
+def api_app_offduty():
+    u = _app_user()
+    if not u:
+        return {"ok": False, "error": "auth"}, 401
+    x("UPDATE location_status SET on_duty=0 WHERE user_id=?", (u["id"],))
     return {"ok": True}
 
 
