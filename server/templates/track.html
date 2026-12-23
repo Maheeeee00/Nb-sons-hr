@@ -22,7 +22,6 @@
 <div class="card tk-card" style="margin-top:14px">
   <h2 style="margin:0 0 6px">📲 All-day tracking app (Android)</h2>
   <p class="muted" style="margin-top:0">The page above only shares while it stays open. For automatic sharing in the background during work hours, install the Android app once.</p>
-  {% if apk_available %}
   <a class="btn primary tk-go" href="{{ url_for('download_tracker_app') }}">⬇️ Download the app (APK)</a>
   <ol class="tk-note" style="padding-left:18px;line-height:1.9">
     <li>Open the downloaded file and tap <b>Install</b> (allow “unknown apps” if asked).</li>
@@ -30,9 +29,6 @@
     <li>Enter your <b>username and password</b>, tap <b>Start sharing</b>, and choose <b>“Allow all the time”</b>.</li>
   </ol>
   <script>document.getElementById('apkSrv').textContent=location.origin;</script>
-  {% else %}
-  <p class="tk-note">The app file hasn’t been uploaded to the server yet. Ask the administrator to add it.</p>
-  {% endif %}
 </div>
 <script>
 (function(){

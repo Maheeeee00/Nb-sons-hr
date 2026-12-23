@@ -20,7 +20,7 @@ from flask import (Flask, g, render_template, request, redirect, url_for, sessio
                    flash, abort, send_file, Response)
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = "2.8.1"
+APP_VERSION = "2.8.2"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where the data lives. Desktop app sets HR_DATA (e.g. Documents\NB Sons HR Data); otherwise next to app.py.
 DATA_DIR = os.environ.get("HR_DATA") or BASE_DIR
@@ -5607,14 +5607,20 @@ def track_page():
                            who=(g.user["emp_name"] or g.user["username"]), apk_available=apk)
 
 
+APK_RELEASE_URL = "https://github.com/Maheeeee00/nb-sons-hr/releases/download/tracker-app/nbsons-tracker.apk"
+
+
 @app.route("/download/tracker-app")
 @login_required
 def download_tracker_app():
+    # Prefer a locally hosted copy (works fully offline); otherwise send people
+    # to the latest APK that CI publishes to GitHub Releases.
     path = os.path.join(app.static_folder, "nbsons-tracker.apk")
-    if not os.path.exists(path):
-        abort(404, "The app file hasn't been added to the server yet.")
-    return send_file(path, as_attachment=True, download_name="NB-Sons-Tracker.apk",
-                     mimetype="application/vnd.android.package-archive")
+    if os.path.exists(path):
+        return send_file(path, as_attachment=True, download_name="NB-Sons-Tracker.apk",
+                         mimetype="application/vnd.android.package-archive")
+    url = (get_settings().get("apk_url") or "").strip() or APK_RELEASE_URL
+    return redirect(url)
 
 
 @app.post("/api/location")
