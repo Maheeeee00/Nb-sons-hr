@@ -1,59 +1,79 @@
 package com.nbsons.hrtracker
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.webkit.GeolocationPermissions
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var info: TextView
+    private lateinit var web: WebView
     private val REQ_FINE = 1
     private val REQ_BG = 2
     private val REQ_NOTIF = 3
 
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        info = findViewById(R.id.info)
-        findViewById<TextView>(R.id.hello).text = "Hi, ${Prefs.get(this, "name", "there")}"
+        findViewById<Button>(R.id.stopBtn).setOnClickListener { stopSharing() }
 
-        findViewById<Button>(R.id.sendNow).setOnClickListener {
-            startService(Intent(this, LocationService::class.java).setAction(LocationService.ACTION_SEND_NOW))
-            Toast.makeText(this, "Sending your location now…", Toast.LENGTH_SHORT).show()
+        web = findViewById(R.id.web)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.setGeolocationEnabled(true)
+        web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = true
+        web.settings.builtInZoomControls = false
+
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = false
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
+                // Our own server only; grant the in-page map/location use.
+                callback?.invoke(origin, true, false)
+            }
+        }
+        // Links that trigger a file download (e.g. the APK) open in the real browser.
+        web.setDownloadListener { url, _, _, _, _ ->
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Couldn't open the download.", Toast.LENGTH_SHORT).show()
+            }
         }
 
-        findViewById<Button>(R.id.stopBtn).setOnClickListener { stopSharing() }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack() else finish()
+            }
+        })
 
         requestNext()
     }
 
-    override fun onResume() {
-        super.onResume()
-        refreshText()
+    private fun loadPortal() {
+        val server = Api.normalizeServer(Prefs.get(this, "server"))
+        val token = Prefs.get(this, "token")
+        web.loadUrl("$server/app/web?token=$token")
     }
 
-    private fun refreshText() {
-        val start = Prefs.get(this, "work_start", "09:00")
-        val end = Prefs.get(this, "work_end", "18:00")
-        val mins = Prefs.getInt(this, "interval", 15)
-        val allDay = Prefs.getBool(this, "all_day", false)
-        val when0 = if (allDay) "all day" else "during work hours ($start–$end)"
-        val last = Prefs.get(this, "last_sent")
-        val lastLine = if (last.isEmpty()) "" else "\n\nLast location sent: $last"
-        info.text = "Your location is shared with the office $when0, about every $mins minutes, " +
-                "even when the app is closed.\n\nKeep the notification showing. You can lock your phone.$lastLine"
-    }
-
-    // ----- permission chain: fine location -> background location -> notifications -> start service
+    // ----- permission chain, then start the tracker and load the portal
     private fun requestNext() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
@@ -70,18 +90,14 @@ class MainActivity : AppCompatActivity() {
             != PackageManager.PERMISSION_GRANTED
         ) {
             Toast.makeText(this, "Please choose \"Allow all the time\" so it works in the background.", Toast.LENGTH_LONG).show()
-            ActivityCompat.requestPermissions(
-                this, arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_BG
-            )
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_BG)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            ActivityCompat.requestPermissions(
-                this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF
-            )
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
             return
         }
         startSharing()
@@ -89,19 +105,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        // Continue the chain regardless; the service handles missing permission gracefully.
         requestNext()
     }
 
+    private var started = false
     private fun startSharing() {
         Prefs.setBool(this, "tracking", true)
         ContextCompat.startForegroundService(this, Intent(this, LocationService::class.java))
-        refreshText()
+        if (!started) {
+            started = true
+            loadPortal()
+        }
     }
 
     private fun stopSharing() {
         Prefs.setBool(this, "tracking", false)
-        // tell the server we're off duty, then stop the service and sign out
         val server = Prefs.get(this, "server")
         val token = Prefs.get(this, "token")
         Thread {

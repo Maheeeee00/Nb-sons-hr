@@ -20,7 +20,7 @@ from flask import (Flask, g, render_template, request, redirect, url_for, sessio
                    flash, abort, send_file, Response)
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = "2.8.2"
+APP_VERSION = "2.9.0"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where the data lives. Desktop app sets HR_DATA (e.g. Documents\NB Sons HR Data); otherwise next to app.py.
 DATA_DIR = os.environ.get("HR_DATA") or BASE_DIR
@@ -990,7 +990,12 @@ def dashboard():
     today = date.today().isoformat()
     if can("location.share") and not can("location.view", "employees.view", "attendance.view",
                                          "payroll.view", "assets.view", "leaves.view"):
-        return redirect(url_for("track_page"))
+        # Field staff linked to an employee record see their own self-service
+        # dashboard (profile, attendance, leaves, payslips). Only unlinked
+        # share-only accounts go straight to the location page.
+        if not g.user["employee_id"]:
+            return redirect(url_for("track_page"))
+        return my_dashboard()
     if is_hr():
         active = q("SELECT COUNT(*) c FROM employees WHERE status='active'", one=True)["c"]
         by = {r["status"]: r["c"] for r in q(
@@ -5741,6 +5746,23 @@ def api_app_offduty():
         return {"ok": False, "error": "auth"}, 401
     x("UPDATE location_status SET on_duty=0 WHERE user_id=?", (u["id"],))
     return {"ok": True}
+
+
+@app.get("/app/web")
+def app_web_bridge():
+    """Log the mobile app's device token into a normal web session so the app's
+    WebView can show the employee's self-service portal already signed in."""
+    tok = request.args.get("token", "")
+    row = q("SELECT user_id FROM device_tokens WHERE token=?", (tok,), one=True) if tok else None
+    if not row:
+        return redirect(url_for("login"))
+    u = q("SELECT * FROM users WHERE id=? AND active=1", (row["user_id"],), one=True)
+    if not u or not has_access(u):
+        return redirect(url_for("login"))
+    session["uid"] = row["user_id"]
+    session["csrf"] = session.get("csrf") or secrets.token_hex(16)
+    session["seen"] = datetime.now().timestamp()
+    return redirect(url_for("dashboard"))
 
 
 @app.route("/live")

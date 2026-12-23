@@ -4,7 +4,8 @@
 {% block title %}My dashboard{% endblock %}
 {% block crumb %}Dashboard{% endblock %}
 {% block hero %}{% call hero() %}
-  <a class="hbtn prime" href="{{ url_for('my_leaves') }}">🌴 Apply for leave</a>
+  {% if can('location.share') %}<a class="hbtn prime" href="{{ url_for('track_page') }}">📍 Share my location</a>{% endif %}
+  <a class="hbtn" href="{{ url_for('my_leaves') }}">🌴 Apply for leave</a>
   <a class="hbtn" href="{{ url_for('my_payslips') }}">🧾 My payslips</a>
 {% endcall %}{% endblock %}
 {% block content %}
