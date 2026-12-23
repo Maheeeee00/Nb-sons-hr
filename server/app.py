@@ -20,7 +20,7 @@ from flask import (Flask, g, render_template, request, redirect, url_for, sessio
                    flash, abort, send_file, Response)
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = "2.9.0"
+APP_VERSION = "2.9.1"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where the data lives. Desktop app sets HR_DATA (e.g. Documents\NB Sons HR Data); otherwise next to app.py.
 DATA_DIR = os.environ.get("HR_DATA") or BASE_DIR
@@ -988,6 +988,10 @@ def change_password():
 @login_required
 def dashboard():
     today = date.today().isoformat()
+    # In the phone app, always show the person's own employee self-service view
+    # (never the management panel), regardless of their role.
+    if session.get("app_mode") and g.user["employee_id"]:
+        return my_dashboard()
     if can("location.share") and not can("location.view", "employees.view", "attendance.view",
                                          "payroll.view", "assets.view", "leaves.view"):
         # Field staff linked to an employee record see their own self-service
@@ -5762,6 +5766,7 @@ def app_web_bridge():
     session["uid"] = row["user_id"]
     session["csrf"] = session.get("csrf") or secrets.token_hex(16)
     session["seen"] = datetime.now().timestamp()
+    session["app_mode"] = True
     return redirect(url_for("dashboard"))
 
 

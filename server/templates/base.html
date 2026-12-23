@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body class="{{ 'app' if session.get('app_mode') }}">
 {% macro nav(endpoint, icon, label, extra='') -%}
   <a href="{{ url_for(endpoint) }}" class="{{ 'active' if request.endpoint == endpoint }}"><span class="ic">{{ icon }}</span><span class="tx">{{ label }}</span>{{ extra|safe }}</a>
 {%- endmacro %}
@@ -369,5 +369,15 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')document.bod
   }, true);
 })();
 </script>
+{% if session.get('app_mode') %}
+<nav class="appnav">
+  <a href="{{ url_for('dashboard') }}" class="{{ 'on' if request.endpoint in ['dashboard'] }}"><span>🏠</span>Home</a>
+  <a href="{{ url_for('my_profile') }}" class="{{ 'on' if request.endpoint=='my_profile' }}"><span>👤</span>Profile</a>
+  <a href="{{ url_for('my_attendance') }}" class="{{ 'on' if request.endpoint=='my_attendance' }}"><span>✅</span>Attendance</a>
+  <a href="{{ url_for('my_leaves') }}" class="{{ 'on' if request.endpoint=='my_leaves' }}"><span>🌴</span>Leaves</a>
+  <a href="{{ url_for('my_payslips') }}" class="{{ 'on' if request.endpoint=='my_payslips' }}"><span>🧾</span>Pay</a>
+  {% if can('location.share') %}<a href="{{ url_for('track_page') }}" class="{{ 'on' if request.endpoint=='track_page' }}"><span>📍</span>Location</a>{% endif %}
+</nav>
+{% endif %}
 </body>
 </html>
