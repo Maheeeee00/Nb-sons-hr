@@ -20,7 +20,7 @@ from flask import (Flask, g, render_template, request, redirect, url_for, sessio
                    flash, abort, send_file, Response)
 from werkzeug.security import generate_password_hash, check_password_hash
 
-APP_VERSION = "2.8.0"
+APP_VERSION = "2.8.1"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where the data lives. Desktop app sets HR_DATA (e.g. Documents\NB Sons HR Data); otherwise next to app.py.
 DATA_DIR = os.environ.get("HR_DATA") or BASE_DIR
@@ -5602,8 +5602,19 @@ def products_import_template():
 @login_required
 def track_page():
     st = q("SELECT on_duty FROM location_status WHERE user_id=?", (g.user["id"],), one=True)
+    apk = os.path.exists(os.path.join(app.static_folder, "nbsons-tracker.apk"))
     return render_template("track.html", on_duty=bool(st and st["on_duty"]),
-                           who=(g.user["emp_name"] or g.user["username"]))
+                           who=(g.user["emp_name"] or g.user["username"]), apk_available=apk)
+
+
+@app.route("/download/tracker-app")
+@login_required
+def download_tracker_app():
+    path = os.path.join(app.static_folder, "nbsons-tracker.apk")
+    if not os.path.exists(path):
+        abort(404, "The app file hasn't been added to the server yet.")
+    return send_file(path, as_attachment=True, download_name="NB-Sons-Tracker.apk",
+                     mimetype="application/vnd.android.package-archive")
 
 
 @app.post("/api/location")
